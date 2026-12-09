@@ -115,16 +115,39 @@ function roundTo(value: number, digits = 1): number {
   return Math.round(value * factor) / factor;
 }
 
+/**
+ * The density of these numbers at this weight: one value per gram, per nutrient.
+ *
+ * THE one derivation of "what a gram of this food is worth". Three callers need it, and they need
+ * the same answer: the service's draft, a row being reopened for an edit, and an item being copied
+ * from an earlier meal. Anywhere else that divided a nutrient by grams would be a second rule, and
+ * a second rule is how the same meal ends up with two calorie counts.
+ *
+ * Undefined when there is no usable weight, because a density needs something to divide by.
+ */
+function densitiesAt(
+  values: Partial<Record<NutrientField, number | null>>,
+  grams: number | null,
+): Partial<Record<NutrientField, number>> | undefined {
+  if (grams === null || grams <= 0) return undefined;
+  const perGram: Partial<Record<NutrientField, number>> = {};
+  for (const field of SCALED_NUTRIENTS) {
+    const value = values[field];
+    if (value !== null && value !== undefined) perGram[field] = value / grams;
+  }
+  return perGram;
+}
+
+/** The same, as a spread, because an absent density is not the same as an undefined one. */
+function withDensities(perGram: Partial<Record<NutrientField, number>> | undefined): {
+  perGram?: Partial<Record<NutrientField, number>>;
+} {
+  return perGram === undefined ? {} : { perGram };
+}
+
 /** Builds a review item from what the service returned. */
 export function reviewItemFromDraft(draft: MealItemDraft): ReviewItem {
-  const perGram: Partial<Record<NutrientField, number>> = {};
-  // No grams means no density to record, and no ratio to apply later either.
-  if (draft.grams !== null && draft.grams > 0) {
-    for (const field of SCALED_NUTRIENTS) {
-      const value = draft[field];
-      if (value !== null) perGram[field] = value / draft.grams;
-    }
-  }
+  const perGram = densitiesAt(draft, draft.grams);
 
   return {
     id: crypto.randomUUID(),
@@ -143,7 +166,7 @@ export function reviewItemFromDraft(draft: MealItemDraft): ReviewItem {
     cooking_fat: draft.cooking_fat ?? null,
     cookingFatNone: false,
     userEdited: false,
-    perGram,
+    ...(perGram !== undefined ? { perGram } : {}),
     // The draft is a plain object that came out of JSON.parse and was then normalised,
     // so it is JSON by construction; the cast is because its interface is named.
     llmRaw: draft as unknown as JsonValue,
@@ -234,17 +257,40 @@ function fatPerTsp(cookingFat: CookingFat | null): { kcal: number; fat_g: number
 export function setCookingFat(item: ReviewItem, next: CookingFat | null): ReviewItem {
   let calories = item.calories;
   let fatG = item.fat_g;
+  // The same change as a per gram amount, so the density moves with the numbers instead of
+  // staying behind. It used to stay behind: a chip changed the calories and a later weight change
+  // then scaled the density from before the fat, so one teaspoon of oil vanished from the meal
+  // whenever the person corrected the portion after it.
+  let kcalDelta = 0;
+  let fatDelta = 0;
 
   const removing = fatPerTsp(item.cooking_fat);
   if (removing !== null && item.cooking_fat !== null) {
-    calories -= removing.kcal * item.cooking_fat.amount_tsp;
-    fatG -= removing.fat_g * item.cooking_fat.amount_tsp;
+    kcalDelta -= removing.kcal * item.cooking_fat.amount_tsp;
+    fatDelta -= removing.fat_g * item.cooking_fat.amount_tsp;
+    calories += kcalDelta;
+    fatG += fatDelta;
   }
 
   const adding = fatPerTsp(next);
   if (adding !== null && next !== null) {
-    calories += adding.kcal * next.amount_tsp;
-    fatG += adding.fat_g * next.amount_tsp;
+    const addKcal = adding.kcal * next.amount_tsp;
+    const addFat = adding.fat_g * next.amount_tsp;
+    kcalDelta += addKcal;
+    fatDelta += addFat;
+    calories += addKcal;
+    fatG += addFat;
+  }
+
+  const grams = item.grams;
+  let perGram = item.perGram;
+  if (grams !== null && grams > 0) {
+    const basis = { ...(perGram ?? {}) };
+    // An item with no density yet gets one from its displayed numbers, which is the same rule
+    // every other edit uses; an item that has one is shifted without re-rounding it first.
+    basis.calories = Math.max(0, (basis.calories ?? item.calories / grams) + kcalDelta / grams);
+    basis.fat_g = Math.max(0, (basis.fat_g ?? item.fat_g / grams) + fatDelta / grams);
+    perGram = basis;
   }
 
   return {
@@ -253,6 +299,7 @@ export function setCookingFat(item: ReviewItem, next: CookingFat | null): Review
     cookingFatNone: next === null,
     calories: roundTo(Math.max(0, calories)),
     fat_g: roundTo(Math.max(0, fatG)),
+    ...withDensities(perGram),
     userEdited: true,
   };
 }
@@ -342,6 +389,10 @@ export function reviewItemFromSaved(saved: {
     cooking_fat: null,
     cookingFatNone: false,
     userEdited: true,
+    // The copy carries the same density as the meal it came from. Without it, an item copied at
+    // 400 g and then weighed again would have no basis to scale from, and the numbers would be
+    // anchored to the old weight instead of following the new one.
+    ...withDensities(densitiesAt(saved, saved.grams)),
     llmRaw: null,
     existingItemId: null,
   };
@@ -389,6 +440,12 @@ export function reviewItemFromExisting(row: {
     sugar_g: row.sugar_g,
     sodium_mg: row.sodium_mg,
     confidence: row.confidence ?? 1,
+    // The saved numbers ARE the basis: kcal per gram is the saved kcal over the saved grams, and
+    // the same for every macro. Reopening used to start with no density at all, so a weight change
+    // fell back to the displayed value over the previous grams. That looked equal until grams went
+    // to zero and back: 300 kcal at 5 g became 60 kcal per gram, and 500 g became 30,000 kcal.
+    // The fallback is still there for an item with no weight, which is the one case with no ratio.
+    ...withDensities(densitiesAt(row, row.grams)),
     // The edited fat is not stored as its own column; the model's original is, in
     // llm_raw, so that is what the correction chips start from when a meal is reopened.
     cooking_fat: normalizeCookingFat(
