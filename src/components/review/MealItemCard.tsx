@@ -6,7 +6,7 @@
  * the flags are recomputed from the numbers on screen rather than carried over from
  * the model's reply.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +22,7 @@ import {
   type NutrientField,
   type ReviewItem,
 } from "@/lib/review";
+import { formatDecimal } from "@shared/decimal";
 import type { CookingFat } from "@shared/meal-parse";
 import { ConfidenceDot } from "./ConfidenceDot";
 
@@ -66,38 +67,52 @@ export interface MealItemCardProps {
   onDelete: () => void;
 }
 
-/** `null` renders as an empty box, so "unknown" looks different from "zero". */
-function valueOf(value: number | null): string {
-  return value === null ? "" : String(value);
-}
-
 /**
- * The calories box: whole kcal on screen, the stored value untouched.
+ * A numeric box that shows what was typed rather than a number converted back to text.
  *
- * A grams rescale or a fat chip leaves calories at a tenth (245.3), which is what is saved.
- * The box shows it rounded, but only while nobody is typing in it: rounding a controlled
- * input on every keystroke would rewrite what was just typed ("12." would become "12"), so
- * while focused it shows the draft as typed, and focusing alone writes nothing.
+ * This is the whole of the decimal bug. The value in the model is a `number`, so rendering it
+ * meant that every keystroke was parsed and re-formatted before it was displayed: "0.3" went
+ * "0" -> "0." -> back to "0" (the point could not survive a round trip through 0), and the 3
+ * then landed on "0" to make 3. "0,5" was worse: it parses to NaN, so the key was dropped.
+ *
+ * The buffer holds the text while the box has focus, and is released on blur, so the person
+ * types into their own string. The model is still updated on every keystroke, which is what
+ * keeps the meal total and the remaining-calories line honest as the number grows, and what
+ * the grams field is tested for. `format` is how the box reads when nobody is editing it.
  */
-function CaloriesInput({
-  item,
-  index,
+function DecimalInput({
+  value,
+  label,
+  emphasis = false,
   onChange,
-}: Pick<MealItemCardProps, "item" | "index" | "onChange">) {
+  onFocus,
+  format = formatDecimal,
+}: {
+  value: number | null;
+  label: string;
+  /** The weight and the calories read as the item's own figures; the rest are details. */
+  emphasis?: boolean;
+  onChange: (raw: string) => void;
+  onFocus?: () => void;
+  format?: (value: number | null) => string;
+}) {
   const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? String(Math.round(item.calories));
+  const shown = draft ?? format(value);
   return (
     <input
       inputMode="decimal"
       value={shown}
-      onFocus={() => setDraft(shown)}
+      onFocus={() => {
+        setDraft(shown);
+        onFocus?.();
+      }}
       onBlur={() => setDraft(null)}
       onChange={(event) => {
         setDraft(event.target.value);
-        onChange(setNutrient(item, "calories", event.target.value));
+        onChange(event.target.value);
       }}
-      aria-label={`${NUTRIENT_LABELS.calories} for item ${index + 1}`}
-      className="h-9 w-full rounded-lg border border-input bg-background px-2 text-base"
+      aria-label={label}
+      className={`h-9 w-full rounded-lg border border-input bg-background px-2 text-base ${emphasis ? "font-medium" : ""}`}
     />
   );
 }
@@ -106,6 +121,14 @@ export function MealItemCard({ item, index, onChange, onDelete }: MealItemCardPr
   const flags = flagsFor(item);
   const cookingFat = item.cooking_fat;
   const [expanded, setExpanded] = useState(false);
+  /**
+   * Portion and weight as they were when the box was focused.
+   *
+   * Typing "0.5" over "1" commits at every keystroke, so by the last one the item already says
+   * quantity 0: the ratio the portion rule needs would be 0.5 against 0, and no rescale would
+   * happen. The snapshot is what the edit is measured from, however many keystrokes it takes.
+   */
+  const portionAt = useRef<{ quantity: number | null; grams: number | null } | null>(null);
 
   return (
     <li className="rounded-2xl border border-border bg-card p-3">
@@ -145,12 +168,13 @@ export function MealItemCard({ item, index, onChange, onDelete }: MealItemCardPr
       <div className="mt-3 grid grid-cols-3 gap-2">
         <label className="space-y-1 text-xs">
           <span className="text-muted-foreground">Portion</span>
-          <input
-            inputMode="decimal"
-            value={valueOf(item.quantity)}
-            onChange={(event) => onChange(setQuantity(item, event.target.value))}
-            aria-label={`Portion of item ${index + 1}`}
-            className="h-9 w-full rounded-lg border border-input bg-background px-2 text-base"
+          <DecimalInput
+            value={item.quantity}
+            onFocus={() => {
+              portionAt.current = { quantity: item.quantity, grams: item.grams };
+            }}
+            onChange={(raw) => onChange(setQuantity(item, raw, portionAt.current ?? undefined))}
+            label={`Portion of item ${index + 1}`}
           />
         </label>
         <label className="space-y-1 text-xs">
@@ -165,12 +189,11 @@ export function MealItemCard({ item, index, onChange, onDelete }: MealItemCardPr
         </label>
         <label className="space-y-1 text-xs">
           <span className="text-muted-foreground">Grams</span>
-          <input
-            inputMode="decimal"
-            value={valueOf(item.grams)}
-            onChange={(event) => onChange(setGrams(item, event.target.value))}
-            aria-label={`Grams of item ${index + 1}`}
-            className="h-9 w-full rounded-lg border border-input bg-background px-2 text-base font-medium"
+          <DecimalInput
+            value={item.grams}
+            onChange={(raw) => onChange(setGrams(item, raw))}
+            label={`Grams of item ${index + 1}`}
+            emphasis
           />
         </label>
       </div>
@@ -184,19 +207,19 @@ export function MealItemCard({ item, index, onChange, onDelete }: MealItemCardPr
         {NUTRIENT_FIELDS.map((field) => (
           <label key={field} className="space-y-1 text-xs">
             <span className="text-muted-foreground">{NUTRIENT_LABELS[field]}</span>
-            {field === "calories" ? (
-              <CaloriesInput item={item} index={index} onChange={onChange} />
-            ) : (
-              <input
-                inputMode="decimal"
-                value={valueOf(item[field])}
-                onChange={(event) =>
-                  onChange(setNutrient(item, field as NutrientField, event.target.value))
-                }
-                aria-label={`${NUTRIENT_LABELS[field]} for item ${index + 1}`}
-                className="h-9 w-full rounded-lg border border-input bg-background px-2 text-base"
-              />
-            )}
+            {/*
+              Calories read as whole kcal because a rescale leaves them at a tenth (245.3); the
+              stored value keeps the tenth, and the rounding is only how the box reads while
+              nobody is typing in it. Every other nutrient shows what it holds.
+            */}
+            <DecimalInput
+              value={item[field]}
+              onChange={(raw) => onChange(setNutrient(item, field as NutrientField, raw))}
+              label={`${NUTRIENT_LABELS[field]} for item ${index + 1}`}
+              format={
+                field === "calories" ? (value) => String(Math.round(value ?? 0)) : formatDecimal
+              }
+            />
           </label>
         ))}
       </div>

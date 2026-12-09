@@ -5,6 +5,7 @@
  * All pure functions, so the rules — especially what a grams change does to a number
  * the user typed — are unit tested rather than inferred from clicking around.
  */
+import { parseDecimal } from "@shared/decimal";
 import {
   MAX_PHOTOS,
   normalizeCookingFat,
@@ -526,33 +527,42 @@ export function rescaleForGrams(item: ReviewItem, nextGrams: number | null): Rev
   return scaled;
 }
 
-/** A direct edit to one nutrient field: changes that number and nothing else. */
+/**
+ * A direct edit to one nutrient field: changes that number and nothing else.
+ *
+ * The raw string is whatever is in the box, which while somebody is typing is often not a
+ * finished number — "0.", "0,5", "-". `parseDecimal` decides whether it is one yet; a string
+ * that is not a number yet leaves the item exactly as it was, so the character that made it
+ * unreadable is the character the person is still in the middle of typing.
+ *
+ * The typed value is stored as typed rather than rounded to the one decimal place the box
+ * shows: "0.05" is a real answer to "how much sodium", and rounding it here would move the
+ * number the person just corrected.
+ */
 export function setNutrient(item: ReviewItem, field: NutrientField, raw: string): ReviewItem {
-  const trimmed = raw.trim();
-  if (trimmed === "") {
+  const parsed = parseDecimal(raw);
+  if (!parsed.ok) return item;
+  if (parsed.value === null) {
     // Only a nullable field may be emptied; calories and the macros would become
     // NULL in a NOT NULL column.
     return NULLABLE_NUTRIENTS.has(field)
       ? { ...item, [field]: null, userEdited: true, perGram: withDensity(item, field, null) }
       : { ...item, [field]: 0, userEdited: true, perGram: withDensity(item, field, null) };
   }
-  const value = Number(trimmed);
-  if (!Number.isFinite(value)) return item;
-  const clamped = Math.max(0, value);
+  const clamped = Math.max(0, parsed.value);
   return {
     ...item,
-    [field]: roundTo(clamped),
+    [field]: clamped,
     userEdited: true,
     perGram: withDensity(item, field, clamped),
   };
 }
 
 export function setGrams(item: ReviewItem, raw: string): ReviewItem {
-  const trimmed = raw.trim();
-  if (trimmed === "") return rescaleForGrams(item, null);
-  const value = Number(trimmed);
-  if (!Number.isFinite(value)) return item;
-  return rescaleForGrams(item, Math.max(0, roundTo(value)));
+  const parsed = parseDecimal(raw);
+  if (!parsed.ok) return item;
+  if (parsed.value === null) return rescaleForGrams(item, null);
+  return rescaleForGrams(item, Math.max(0, parsed.value));
 }
 
 export function setText(item: ReviewItem, field: "name" | "unit", value: string): ReviewItem {
@@ -579,21 +589,35 @@ export function setText(item: ReviewItem, field: "name" | "unit", value: string)
  * would be worse than leaving the numbers as they were. A missing weight is the same case: the
  * scaling rule needs something to scale to.
  */
-export function setQuantity(item: ReviewItem, raw: string): ReviewItem {
-  const trimmed = raw.trim();
-  if (trimmed === "") return { ...item, quantity: null, userEdited: true };
-  const value = Number(trimmed);
-  if (!Number.isFinite(value)) return item;
+export function setQuantity(
+  item: ReviewItem,
+  raw: string,
+  from: { quantity: number | null; grams: number | null } = {
+    quantity: item.quantity,
+    grams: item.grams,
+  },
+): ReviewItem {
+  const parsed = parseDecimal(raw);
+  if (!parsed.ok) return item;
+  if (parsed.value === null) return { ...item, quantity: null, userEdited: true };
 
-  const next = roundTo(Math.max(0, value), 2);
-  const previous = item.quantity;
+  const next = Math.max(0, parsed.value);
   const updated: ReviewItem = { ...item, quantity: next, userEdited: true };
 
-  const hasRatio =
-    previous !== null && previous > 0 && next > 0 && item.grams !== null && previous !== next;
-  if (!hasRatio || item.grams === null) return updated;
+  if (
+    from.quantity === null ||
+    from.quantity <= 0 ||
+    from.grams === null ||
+    from.grams <= 0 ||
+    next <= 0 ||
+    from.quantity === next
+  ) {
+    return updated;
+  }
 
-  return rescaleForGrams(updated, roundTo((item.grams * next) / previous));
+  // The weight is the derived number, so it keeps the two-decimal rounding; the portion
+  // itself is stored as typed, which is what the box will show when it loses focus.
+  return rescaleForGrams(updated, roundTo((from.grams * next) / from.quantity));
 }
 
 export interface MealTotals {
