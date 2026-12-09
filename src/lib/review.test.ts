@@ -536,3 +536,67 @@ describe("toUpdateMealArgs", () => {
     expect(toUpdateMealArgs("meal-1", base)._items[0]).toEqual(withoutModelOutput);
   });
 });
+
+describe("typing a decimal into a nutrient box", () => {
+  // The box keeps the text while it has focus, but the model is given every keystroke, so these
+  // are the strings it is handed on the way to 0.3.
+  it("does not read the point as a finished number", () => {
+    const zero = setNutrient(item(), "protein_g", "0");
+    expect(zero.protein_g).toBe(0);
+
+    // "0." is a number the moment it is typed, and the 3 that follows must land after the point.
+    // Before, this string was read as 0 and the box was rewritten to "0".
+    expect(setNutrient(zero, "protein_g", "0.").protein_g).toBe(0);
+    expect(setNutrient(zero, "protein_g", "0.3").protein_g).toBe(0.3);
+  });
+
+  it("reads a comma as the decimal separator", () => {
+    expect(setNutrient(item(), "fat_g", "0,5").fat_g).toBe(0.5);
+    expect(setNutrient(item(), "fat_g", ",5").fat_g).toBe(0.5);
+  });
+
+  it("keeps the digits it was given rather than rounding to the box's one decimal", () => {
+    expect(setNutrient(item(), "sodium_mg", "0.05").sodium_mg).toBe(0.05);
+    expect(setNutrient(item(), "calories", "12.55").calories).toBe(12.55);
+  });
+
+  it("leaves the value alone while the box holds something that is not a number yet", () => {
+    expect(setNutrient(item(), "protein_g", "-").protein_g).toBe(4);
+    expect(setNutrient(item(), "protein_g", "1..").protein_g).toBe(4);
+  });
+});
+
+describe("typing a decimal into the grams box", () => {
+  it("scales from the density, and keeps the weight exact", () => {
+    // 200 kcal at 150 g, so 150.5 g follows the density rather than the rounded weight.
+    const scaled = setGrams(item(), "150.5");
+    expect(scaled.grams).toBe(150.5);
+    expect(scaled.calories).toBe(200.7);
+  });
+
+  it("accepts the comma the phone keypad shows", () => {
+    expect(setGrams(item(), "75,5").grams).toBe(75.5);
+  });
+});
+
+describe("typing a decimal portion over another one", () => {
+  it("measures the rescale from the portion the edit started at", () => {
+    // Typing "0.5" over "1" commits at every keystroke, so by the last one the item already says
+    // quantity 0. The baseline is what the ratio is measured against.
+    const from = { quantity: 1, grams: 150 };
+    const half = setQuantity(item(), "0.5", from);
+
+    expect(half.quantity).toBe(0.5);
+    expect(half.grams).toBe(75);
+    expect(half.calories).toBe(100);
+  });
+
+  it("still refuses a ratio when the starting portion was unknown", () => {
+    const unknown = { ...item(), quantity: null };
+    const after = setQuantity(unknown, "0.5");
+
+    expect(after.quantity).toBe(0.5);
+    expect(after.grams).toBe(150);
+    expect(after.calories).toBe(200);
+  });
+});

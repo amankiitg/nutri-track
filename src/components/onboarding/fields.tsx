@@ -6,6 +6,7 @@
  */
 import { useEffect, useState, type FocusEvent, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
+import { parseDecimal } from "@shared/decimal";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { cmToFtIn, ftInToCm, kgToLb, lbToKg, type UnitSystem } from "@/lib/units";
@@ -205,11 +206,17 @@ export function NumberField({
   );
 }
 
+/**
+ * The committed value of a numeric box, read the same way the review screen reads its own.
+ *
+ * "0,5" is a half on a phone keypad, and "0." is a half-typed "0.5": both used to come back as
+ * null here, which cleared the field the person was still writing in. `parseDecimal` keeps the
+ * rules in one place; a string that is not a number yet still leaves the value unset, which is
+ * what this form means by an empty box.
+ */
 function parseNumber(text: string): number | null {
-  const trimmed = text.trim();
-  if (trimmed === "") return null;
-  const value = Number(trimmed);
-  return Number.isFinite(value) ? value : null;
+  const parsed = parseDecimal(text);
+  return parsed.ok ? parsed.value : null;
 }
 
 /** Height, displayed in cm or ft/in, always stored in cm. */
