@@ -151,6 +151,19 @@ and refuses with a sentence, because the alternative reaches a phone as a constr
 It does not clear the collision: that would delete the meal that was logged second, which
 nobody asked for, and a refusal is the smaller harm.
 
+12. **Production test accounts live on the owner's Gmail, as
+    `amank.iitg+nutritest<N>@gmail.com`.** They are real accounts on the deployed instance, so they
+    are real rows in the real database, and `N` is a small integer assigned once per account
+    (`+nutritest1`, `+nutritest2`, …). Three things happen when one is created, and all three are
+    part of creating it: the address is added to `app_settings.email_sync_exclude` so it never
+    receives product mail; it is listed in `docs/test-accounts.md` with its address and what it
+    exists to exercise; and nothing else about it is written down. **Never record a password,
+    an API key or a session token in that file or in this one** — an inventory of accounts is
+    useful, and the credentials to reach them are not an inventory. Note that
+    `email_sync_exclude` compares through `public.email_canonical()`, which strips dots and the
+    `+tag` on Gmail, so one entry excludes every spelling of that inbox, the untagged address
+    included. Add the entry knowing that.
+
 ## Commands
 
 ```sh
