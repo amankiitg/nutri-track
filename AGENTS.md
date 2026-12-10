@@ -154,15 +154,16 @@ nobody asked for, and a refusal is the smaller harm.
 12. **Production test accounts live on the owner's Gmail, as
     `amank.iitg+nutritest<N>@gmail.com`.** They are real accounts on the deployed instance, so they
     are real rows in the real database, and `N` is a small integer assigned once per account
-    (`+nutritest1`, `+nutritest2`, …). Three things happen when one is created, and all three are
-    part of creating it: the address is added to `app_settings.email_sync_exclude` so it never
-    receives product mail; it is listed in `docs/test-accounts.md` with its address and what it
-    exists to exercise; and nothing else about it is written down. **Never record a password,
-    an API key or a session token in that file or in this one** — an inventory of accounts is
-    useful, and the credentials to reach them are not an inventory. Note that
-    `email_sync_exclude` compares through `public.email_canonical()`, which strips dots and the
-    `+tag` on Gmail, so one entry excludes every spelling of that inbox, the untagged address
-    included. Add the entry knowing that.
+    (`+nutritest1`, `+nutritest2`, …). Two things happen when one is created, and both are part of
+    creating it: it is listed in `docs/test-accounts.md` with its address and what it exists to
+    exercise; and nothing else about it is written down. **Never record a password, an API key or a
+    session token in that file or in this one** — an inventory of accounts is useful, and the
+    credentials to reach them are not an inventory. **Do not add a test address to
+    `app_settings.email_sync_exclude`.** That list is compared through
+    `public.email_canonical()`, which strips dots and the `+tag` on Gmail, so one entry for
+    `+nutritest1` would exclude `amank.iitg@gmail.com` itself and take the owner off product mail.
+    The mailing audience already folds every alias into one contact for the same reason, so an
+    alias needs no exclusion to avoid a second contact, and the owner wants to stay on the list.
 
 ## Commands
 

@@ -12,10 +12,13 @@ mailbox, one tag per account, so a test account is always attributable to a pers
 ## Creating one
 
 1. Invite and sign up the address the same way any other account is created.
-2. Add the address to `app_settings.email_sync_exclude`, so product mail never reaches it.
-   `public.email_canonical()` strips the `+tag` and dots on Gmail, so this entry also excludes the
-   untagged inbox — that is the intent, and it is why one entry covers every tag.
-3. Add a row to the table below.
+2. Add a row to the table below.
+
+**Do not add a test address to `app_settings.email_sync_exclude`.** That list is compared through
+`public.email_canonical()`, which strips dots and the `+tag` on Gmail, so one entry for
+`+nutritest1` would exclude `amank.iitg@gmail.com` itself and take the owner off product mail.
+The mailing audience folds every alias into one contact for the same reason, so an alias does not
+create a second contact that needs excluding.
 
 ## What is recorded
 
