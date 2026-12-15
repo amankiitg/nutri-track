@@ -4,6 +4,7 @@ import {
   Cell,
   ComposedChart,
   Line,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -51,6 +52,16 @@ export function CalorieBars({
   const labelled = chartData.map((entry) =>
     entry.inProgress ? { ...entry, tick: `${entry.tick}*` } : entry,
   );
+
+  // One target for the whole period is drawn as a reference line, which spans the plot however
+  // many bars there are. The per-bucket line is only for the case it exists for: a target that
+  // changed inside the period. A single-point step line covers no width, which is how a one-day
+  // period ended up with a dot where the target should be.
+  const targets = chartData.flatMap((entry) => (entry.target === null ? [] : [entry.target]));
+  const flatTarget =
+    targets.length > 0 && targets.every((target) => target === targets[0])
+      ? (targets[0] ?? null)
+      : null;
 
   // Both series: the target line can sit above every bar, and its label has to fit too.
   const yAxisWidth = axisWidth([
@@ -107,16 +118,27 @@ export function CalorieBars({
                 />
               ))}
             </Bar>
-            <Line
-              type="stepAfter"
-              dataKey="target"
-              stroke="var(--muted-foreground)"
-              strokeWidth={2}
-              strokeDasharray="4 3"
-              dot={false}
-              connectNulls
-              isAnimationActive={false}
-            />
+            {flatTarget === null ? null : (
+              <ReferenceLine
+                y={flatTarget}
+                stroke="var(--muted-foreground)"
+                strokeWidth={2}
+                strokeDasharray="4 3"
+                ifOverflow="extendDomain"
+              />
+            )}
+            {flatTarget !== null && labelled.length < 2 ? null : (
+              <Line
+                type="stepAfter"
+                dataKey="target"
+                stroke="var(--muted-foreground)"
+                strokeWidth={2}
+                strokeDasharray="4 3"
+                dot={false}
+                connectNulls
+                isAnimationActive={false}
+              />
+            )}
           </ComposedChart>
         </ResponsiveContainer>
       </div>

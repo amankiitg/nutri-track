@@ -50,12 +50,26 @@ export function MacroSplit({
   totals,
   buckets,
   bucket,
+  excluded = null,
 }: {
   totals: PeriodTotals;
   buckets: PeriodBucket[];
   bucket: Bucket;
+  /** The day drawn but not counted, or null. Marked on the axis and named under the chart. */
+  excluded?: string | null;
 }) {
-  const shares = macroShares(totals);
+  // Every card draws today, so the donut is built from the same buckets the bar charts are:
+  // a Monday with only today's meals has a shape to show, marked in progress, instead of
+  // saying nothing was logged while the next card draws today's calories.
+  const fromBuckets = {
+    protein_kcal: buckets.reduce((sum, entry) => sum + entry.protein_kcal, 0),
+    carbs_kcal: buckets.reduce((sum, entry) => sum + entry.carbs_kcal, 0),
+    fat_kcal: buckets.reduce((sum, entry) => sum + entry.fat_kcal, 0),
+  };
+  const shares = macroShares(fromBuckets);
+  // No complete day in the period yet: the figures (the donut's "average logged day" among
+  // them) have nothing settled to describe, which is a different thing from an empty period.
+  const onlyToday = totals.days_logged === 0 && excluded !== null;
 
   const donutData = (shares ?? []).map((share) => ({
     key: share.key,
@@ -67,22 +81,30 @@ export function MacroSplit({
 
   const stacked = buckets.map((entry) => ({
     bucketStart: entry.bucket_start,
+    inProgress: excluded !== null && entry.bucket_start <= excluded && excluded <= entry.bucket_end,
     tick: bucketTick(entry.bucket_start, bucket),
     protein: Math.round(entry.protein_kcal),
     carbs: Math.round(entry.carbs_kcal),
     fat: Math.round(entry.fat_kcal),
     logged: entry.meal_count > 0,
   }));
+  const labelledStacked = stacked.map((entry) =>
+    entry.inProgress ? { ...entry, tick: `${entry.tick}*` } : entry,
+  );
 
   // The stack's own height per bucket, which is what the axis labels.
   const macroAxisWidth = axisWidth(stacked.map((entry) => entry.protein + entry.carbs + entry.fat));
 
   if (shares === null) {
+    const message = onlyToday
+      ? "Today is still in progress. Figures start tomorrow."
+      : "No meals to break down yet.";
     return (
-      <ChartCard title="Macros" description="Nothing logged in this period.">
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          No meals to break down yet.
-        </p>
+      <ChartCard
+        title="Macros"
+        description={onlyToday ? message : "Nothing logged in this period."}
+      >
+        <p className="py-8 text-center text-sm text-muted-foreground">{message}</p>
       </ChartCard>
     );
   }
@@ -147,7 +169,7 @@ export function MacroSplit({
       >
         <div className="h-48 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={stacked} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+            <BarChart data={labelledStacked} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
               <XAxis
                 dataKey="tick"
@@ -200,6 +222,11 @@ export function MacroSplit({
             </BarChart>
           </ResponsiveContainer>
         </div>
+        {excluded === null ? null : (
+          <p className="mt-1 text-[11px] leading-tight text-muted-foreground">
+            * Today is still in progress. It is drawn here and left out of the figures above.
+          </p>
+        )}
       </ChartCard>
     </>
   );

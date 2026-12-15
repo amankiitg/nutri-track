@@ -42,7 +42,9 @@ function TrendsPage() {
   // The same 7-day window Settings reads, for the date on the target line: one average, one
   // date, whichever screen asks.
   const weightWindow = useWeightWindow({ userId, today });
-  const [granularity, setGranularity] = useState<Granularity>("week");
+  // Seven rolling days by default: a Monday opens on the week that just happened instead of
+  // on one day of a calendar week that has barely started.
+  const [granularity, setGranularity] = useState<Granularity>("rolling");
   const [anchor, setAnchor] = useState(today);
 
   const period = periodFor(granularity, anchor);
@@ -135,7 +137,9 @@ function TrendsPage() {
           <StatTiles totals={summary.data.totals} windowDays={summary.data.window_days} />
           {summary.data.excluded === null ? null : (
             <p className="text-xs text-muted-foreground">
-              Today is still in progress, so it is not counted in these figures.
+              {summary.data.totals.days_logged === 0
+                ? "Today is still in progress. Figures start tomorrow."
+                : "Today is still in progress, so it is not counted in these figures."}
             </p>
           )}
 
@@ -154,13 +158,22 @@ function TrendsPage() {
             />
           </ChartCard>
 
-          <MacroSplit totals={summary.data.totals} buckets={summary.data.buckets} bucket={bucket} />
+          <MacroSplit
+            totals={summary.data.totals}
+            buckets={summary.data.buckets}
+            bucket={bucket}
+            excluded={summary.data.excluded}
+          />
 
           <ChartCard
             title="Fibre by day"
             description="Bars are the average on logged days; the dashed line is your daily target."
           >
-            <FibreBars buckets={summary.data.buckets} bucket={bucket} />
+            <FibreBars
+              buckets={summary.data.buckets}
+              bucket={bucket}
+              excluded={summary.data.excluded}
+            />
           </ChartCard>
         </>
       )}

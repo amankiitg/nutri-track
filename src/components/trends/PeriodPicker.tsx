@@ -4,7 +4,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { GRANULARITIES, GRANULARITY_LABELS, type Granularity, type Period } from "@/lib/trends";
 
 /**
- * Week / Month / Year, the period in words, and two arrows.
+ * 7 days / Week / Month / Year, the period in words, and two arrows.
  *
  * "Next" is disabled on the period containing today rather than omitted, so the control
  * does not move under the user's thumb as they step back through history and then return.
@@ -32,7 +32,7 @@ export function PeriodPicker({
         // Radix reports an empty string when the active item is pressed again; keeping
         // the current value stops the control from ever having nothing selected.
         onValueChange={(next) => next !== "" && onGranularity(next as Granularity)}
-        className="grid w-full grid-cols-3 rounded-full bg-secondary/60 p-1"
+        className="grid w-full grid-cols-4 rounded-full bg-secondary/60 p-1"
         aria-label="Period length"
       >
         {GRANULARITIES.map((option) => (

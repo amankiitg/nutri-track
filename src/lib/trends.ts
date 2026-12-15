@@ -11,6 +11,7 @@
  * Strings cannot disagree about which day they are.
  */
 import {
+  addDays,
   addMonths,
   addWeeks,
   addYears,
@@ -22,14 +23,16 @@ import {
   startOfMonth,
   startOfWeek,
   startOfYear,
+  subDays,
 } from "date-fns";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 
-export const GRANULARITIES = ["week", "month", "year"] as const;
+export const GRANULARITIES = ["rolling", "week", "month", "year"] as const;
 export type Granularity = (typeof GRANULARITIES)[number];
 
 export const GRANULARITY_LABELS: Record<Granularity, string> = {
+  rolling: "7 days",
   week: "Week",
   month: "Month",
   year: "Year",
@@ -54,15 +57,21 @@ function toDay(date: Date): string {
 }
 
 /**
- * The calendar period containing `anchor`.
+ * The period containing `anchor`.
  *
- * Weeks start on Monday. The period is the whole calendar unit, including days still to
+ * `rolling` is the exception to the calendar units: seven days ending on the anchor, so a
+ * Monday opens on the last week that actually happened rather than on one day of a fresh
+ * calendar week. It is the default for that reason.
+ *
+ * Weeks start on Monday. The calendar periods are the whole unit, including days still to
  * come — "September 2026" means September, not "September so far" — and `clampEnd` is
  * what stops a query from asking for the future.
  */
 export function periodFor(granularity: Granularity, anchor: string): Period {
   const at = toDate(anchor);
   switch (granularity) {
+    case "rolling":
+      return { start: toDay(subDays(at, 6)), end: toDay(at) };
     case "week":
       return {
         start: toDay(startOfWeek(at, { weekStartsOn: 1 })),
@@ -85,6 +94,14 @@ export function periodFor(granularity: Granularity, anchor: string): Period {
  */
 export function shiftPeriod(granularity: Granularity, period: Period, direction: -1 | 1): Period {
   const from = toDate(period.start);
+  if (granularity === "rolling") {
+    // Seven days is the unit, so both ends move together: stepping back from 8–14 Dec is
+    // 1–7 Dec, not 2–8 Dec.
+    return {
+      start: toDay(addDays(from, 7 * direction)),
+      end: toDay(addDays(toDate(period.end), 7 * direction)),
+    };
+  }
   const moved =
     granularity === "week"
       ? addWeeks(from, direction)
@@ -336,7 +353,7 @@ export function bucketTick(bucketStart: string, bucket: Bucket): string {
  * of three zero slices is an empty ring that reads as a rendering failure.
  */
 export function macroShares(
-  totals: PeriodTotals,
+  totals: Pick<PeriodTotals, "protein_kcal" | "carbs_kcal" | "fat_kcal">,
 ): { key: "protein" | "carbs" | "fat"; kcal: number; share: number }[] | null {
   const protein = totals.protein_kcal ?? 0;
   const carbs = totals.carbs_kcal ?? 0;

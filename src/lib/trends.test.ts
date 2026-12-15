@@ -67,8 +67,36 @@ describe("shiftPeriod", () => {
     expect(shiftPeriod("year", period, -1)).toEqual({ start: "2025-01-01", end: "2025-12-31" });
   });
 
+  it("rolls seven days back from any anchor, ending on the anchor", () => {
+    // The default view: a Monday opens on the seven days that ended there, not on one day of
+    // a calendar week that has just begun.
+    expect(periodFor("rolling", "2026-12-14")).toEqual({ start: "2026-12-08", end: "2026-12-14" });
+    expect(periodFor("rolling", "2026-03-02")).toEqual({ start: "2026-02-24", end: "2026-03-02" });
+  });
+
+  it("steps a rolling period by seven days, moving both ends", () => {
+    const period = periodFor("rolling", "2026-12-14");
+    expect(shiftPeriod("rolling", period, -1)).toEqual({ start: "2026-12-01", end: "2026-12-07" });
+    expect(shiftPeriod("rolling", period, 1)).toEqual({ start: "2026-12-15", end: "2026-12-21" });
+  });
+
+  it("labels a rolling period like a week, naming both months when it straddles one", () => {
+    expect(periodLabel("rolling", { start: "2026-12-08", end: "2026-12-14" })).toBe(
+      "8–14 Dec 2026",
+    );
+    expect(periodLabel("rolling", { start: "2026-11-28", end: "2026-12-04" })).toBe(
+      "28 Nov – 4 Dec 2026",
+    );
+  });
+
+  it("is a rolling period today is inside, and yesterday's rolling period is not", () => {
+    expect(containsToday(periodFor("rolling", TODAY), TODAY)).toBe(true);
+    const past = shiftPeriod("rolling", periodFor("rolling", TODAY), -1);
+    expect(containsToday(past, TODAY)).toBe(false);
+  });
+
   it("round-trips: forward then back is where it started", () => {
-    for (const granularity of ["week", "month", "year"] as const) {
+    for (const granularity of ["rolling", "week", "month", "year"] as const) {
       const period = periodFor(granularity, TODAY);
       expect(shiftPeriod(granularity, shiftPeriod(granularity, period, -1), 1)).toEqual(period);
     }
