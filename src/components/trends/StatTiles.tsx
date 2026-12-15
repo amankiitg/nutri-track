@@ -15,15 +15,29 @@ interface Tile {
  * a target to be measured against. Using one denominator for both would make adherence
  * look worse on any period that predates the user's first target.
  */
-export function StatTiles({ totals, windowDays }: { totals: PeriodTotals; windowDays: number }) {
+export function StatTiles({
+  totals,
+  windowDays,
+  inProgress = false,
+}: {
+  totals: PeriodTotals;
+  windowDays: number;
+  /** Today is in the window and still being lived in, so `windowDays` counts complete days only. */
+  inProgress?: boolean;
+}) {
   const logged = Math.round(totals.days_logged);
   const judged = Math.round(totals.days_judged);
+  const daysWord = windowDays === 1 ? "day" : "days";
 
   const tiles: Tile[] = [
     {
       label: "Days logged",
-      value: `${logged}`,
-      detail: `of ${windowDays} day${windowDays === 1 ? "" : "s"}`,
+      // The denominator is complete days, not the period's length: on a rolling week with today
+      // still running it is 6, and "0 of 6" beside seven bars needs to say so out loud.
+      value: inProgress ? `${logged} of ${windowDays}` : `${logged}`,
+      detail: inProgress
+        ? `complete ${daysWord} logged · today in progress`
+        : `of ${windowDays} ${daysWord}`,
     },
     {
       label: "Adherence",

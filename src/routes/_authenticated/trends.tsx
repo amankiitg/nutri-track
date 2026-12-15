@@ -134,7 +134,11 @@ function TrendsPage() {
 
       {summary.isSuccess && !isEmptyPeriod(summary.data) && (
         <>
-          <StatTiles totals={summary.data.totals} windowDays={summary.data.window_days} />
+          <StatTiles
+            totals={summary.data.totals}
+            windowDays={summary.data.window_days}
+            inProgress={summary.data.excluded !== null}
+          />
           {summary.data.excluded === null ? null : (
             <p className="text-xs text-muted-foreground">
               {summary.data.totals.days_logged === 0
