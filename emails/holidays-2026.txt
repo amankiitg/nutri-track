@@ -1,0 +1,22 @@
+Happy holidays from NutriTrack
+
+Hi {{{contact.first_name|there}}},
+
+Happy holidays! Thanks for trying NutriTrack this year. Every meal you snapped helped make it
+better.
+
+Today, eat the pie. Have seconds if you want. One day doesn’t undo weeks of good habits, and it
+doesn’t need logging (unless you’re curious).
+
+When you’re ready to get back into the rhythm, NutriTrack is here: snap a photo, get calories,
+protein and fibre in seconds. It’s still free.
+
+Open NutriTrack: https://tracknutri.app/try?utm_source=email&utm_campaign=holidays_2026
+
+Know someone starting fresh in January? Forward this to them.
+
+Wishing you and your family a warm, restful holiday,
+Aman
+
+You're getting this because you joined NutriTrack or were invited to it.
+Unsubscribe: {{{RESEND_UNSUBSCRIBE_URL}}}
