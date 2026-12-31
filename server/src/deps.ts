@@ -8,6 +8,7 @@ import { createCallerStore } from "./caller-store";
 import { contactsApiKey, type Config } from "./config";
 import { createEmailSyncStore } from "./email-sync";
 import { createEmailStore, createResendBroadcastsClient } from "./broadcasts";
+import { createBroadcastDraftStore } from "./broadcast-drafts";
 import { createGmailDraftClient } from "./gmail";
 import { createGeminiClient } from "./gemini";
 import { createResendClient } from "./resend";
@@ -84,6 +85,7 @@ export function createProductionDeps(config: Config): AppDeps {
     contacts,
     broadcasts,
     broadcastEmails: createEmailStore(),
+    broadcastDrafts: createBroadcastDraftStore(authClient, config.EMAIL_SYNC_SECRET),
     emailSync,
     verifyToken: createTokenVerifier(authClient),
     forCaller: (user, accessToken) =>

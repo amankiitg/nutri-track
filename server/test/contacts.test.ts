@@ -5,7 +5,6 @@
  * them: a saved profile and an invite both finish even when Resend refuses. The
  * admin sync is the opposite, and says so.
  */
-import { readFileSync } from "node:fs";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
@@ -16,7 +15,6 @@ import type { GmailDraftClient } from "../src/gmail";
 import type { CompletionRequest, LlmClient } from "../src/llm";
 import type { ContactInput, ResendContactsClient } from "../src/resend-contacts";
 import type { TrialStore } from "../src/trial";
-import type { BroadcastEmailStore, BroadcastsClient } from "../src/broadcasts";
 
 const NOW = new Date("2026-03-02T12:00:00Z");
 const USER = { id: "user-1", email: "person@one.test" };
@@ -108,8 +106,6 @@ function buildApp(options: {
   secret?: string | undefined;
   productEmails?: boolean;
   added?: string[];
-  broadcasts?: BroadcastsClient | null;
-  broadcastEmails?: BroadcastEmailStore;
 }) {
   const added = options.added ?? [];
   const store: CallerStore = {
@@ -180,8 +176,6 @@ function buildApp(options: {
     trial,
     email: null,
     contacts: options.contacts === undefined ? null : options.contacts,
-    broadcasts: options.broadcasts === undefined ? null : options.broadcasts,
-    ...(options.broadcastEmails === undefined ? {} : { broadcastEmails: options.broadcastEmails }),
     emailSync: sync,
     now: () => NOW,
   });
@@ -316,92 +310,3 @@ describe("POST /invite", () => {
 });
 
 
-describe("the broadcast draft routes", () => {
-  const email = {
-    name: "new-year-2027",
-    subject: "Happy New Year from NutriTrack",
-    preview: "A fresh start, still free.",
-    html: "<html>body</html>",
-    text: "plain",
-  };
-  const emails: BroadcastEmailStore = {
-    list: () => [{ name: email.name, subject: email.subject, preview: email.preview }],
-    get: (name) => {
-      if (name !== email.name) throw new Error("Unknown broadcast email.");
-      return email;
-    },
-  };
-  function fakeBroadcasts(existing: Array<{ id: string; name: string; status: string }> = []) {
-    const created: string[] = [];
-    const client: BroadcastsClient = {
-      async list() {
-        return existing;
-      },
-      async createDraft(e) {
-        created.push(e.name);
-        return { id: "draft-1" };
-      },
-    };
-    return { client, created };
-  }
-
-  it("is admin only", async () => {
-    const { client } = fakeBroadcasts();
-    const app = buildApp({ broadcasts: client, broadcastEmails: emails });
-    expect((await request(app).get("/broadcasts").set(auth)).status).toBe(403);
-    expect((await request(app).post("/broadcasts/draft").set(auth).send({ name: email.name })).status).toBe(403);
-  });
-
-  it("lists emails with their subject and preview and flags an existing draft", async () => {
-    const { client } = fakeBroadcasts([{ id: "b1", name: email.name, status: "draft" }]);
-    const app = buildApp({ isAdmin: true, broadcasts: client, broadcastEmails: emails });
-    const response = await request(app).get("/broadcasts").set(auth);
-    expect(response.status).toBe(200);
-    expect(response.body.emails[0]).toEqual({
-      name: email.name,
-      subject: email.subject,
-      preview: email.preview,
-      existingDraftId: "b1",
-    });
-    expect(response.text).not.toContain("<html>body</html>");
-  });
-
-  it("creates a draft and returns the broadcasts page link", async () => {
-    const { client, created } = fakeBroadcasts();
-    const app = buildApp({ isAdmin: true, broadcasts: client, broadcastEmails: emails });
-    const response = await request(app).post("/broadcasts/draft").set(auth).send({ name: email.name });
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({
-      id: "draft-1",
-      name: email.name,
-      url: "https://resend.com/broadcasts",
-    });
-    expect(created).toEqual([email.name]);
-    // The response never carries the HTML body.
-    expect(response.text).not.toContain("<html>body</html>");
-  });
-
-  it("refuses a duplicate draft and an unknown email, and says so when not configured", async () => {
-    const { client, created } = fakeBroadcasts([{ id: "b1", name: email.name, status: "draft" }]);
-    const app = buildApp({ isAdmin: true, broadcasts: client, broadcastEmails: emails });
-    const duplicate = await request(app).post("/broadcasts/draft").set(auth).send({ name: email.name });
-    expect(duplicate.status).toBe(409);
-    expect(created).toEqual([]);
-
-    const missing = await request(app).post("/broadcasts/draft").set(auth).send({ name: "nope" });
-    expect(missing.status).toBe(404);
-
-    const unconfigured = buildApp({ isAdmin: true, broadcasts: null, broadcastEmails: emails });
-    expect((await request(unconfigured).get("/broadcasts").set(auth)).status).toBe(503);
-    expect(
-      (await request(unconfigured).post("/broadcasts/draft").set(auth).send({ name: email.name })).status,
-    ).toBe(503);
-  });
-
-  it("has no send or schedule path in the broadcasts client or routes", () => {
-    const source = readFileSync(new URL("../src/broadcasts.ts", import.meta.url), "utf8");
-    for (const forbidden of ["/send", "/schedule", "send_at", "scheduled_at"]) {
-      expect(source).not.toContain(forbidden);
-    }
-  });
-});

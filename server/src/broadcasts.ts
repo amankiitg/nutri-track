@@ -2,51 +2,53 @@
  * Broadcast emails and the Resend broadcast DRAFT client.
  *
  * The emails are the committed files in `emails/` (rendered by tools/email/render.ts).
- * Subject and preview are read from the generated HTML header comment, never from the
- * filename. Creating a draft calls `POST /broadcasts` only: this module has no send or
- * schedule path, and the API key is never logged or put in an error.
+ * Each rendered HTML carries a header: Name, Subject, Preview, Draft. Only emails with
+ * Draft: true are drafted automatically at startup. Creating a draft calls
+ * `POST /broadcasts`, updating one calls `PATCH /broadcasts/:id`: there is no send or
+ * schedule path in this file, and the API key is never logged or put in an error.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
 export const BROADCAST_FROM = "Aman at NutriTrack <hello@tracknutri.app>";
-export const BROADCASTS_PAGE = "https://resend.com/broadcasts";
 const BROADCASTS_URL = "https://api.resend.com/broadcasts";
 
-export interface BroadcastEmail {
+export interface BroadcastEmailHeader {
   name: string;
   subject: string;
   preview: string;
+  draft: boolean;
+}
+
+export interface BroadcastEmail extends BroadcastEmailHeader {
   html: string;
   text: string;
 }
 
-export interface BroadcastEmailSummary {
-  name: string;
-  subject: string;
-  preview: string;
-}
-
 /** A directory of broadcast emails. Production reads `emails/`; tests pass a fake. */
 export interface BroadcastEmailStore {
-  list(): BroadcastEmailSummary[];
+  list(): BroadcastEmailHeader[];
   get(name: string): BroadcastEmail;
 }
 
-/** Reads Subject and Preview from the generated-file comment in the HTML. */
-export function parseBroadcastHeader(html: string): { subject: string; preview: string } {
-  const subject = html.match(/^\s*Subject:\s*(.+)$/m)?.[1]?.trim();
-  const preview = html.match(/^\s*Preview:\s*(.+)$/m)?.[1]?.trim();
-  if (subject === undefined || subject === "" || preview === undefined || preview === "") {
-    throw new Error("This email's HTML has no Subject/Preview header.");
+/** Reads Name, Subject, Preview and Draft from the generated-file comment in the HTML. */
+export function parseBroadcastHeader(html: string): BroadcastEmailHeader {
+  const read = (label: string): string | undefined =>
+    html.match(new RegExp("^\\s*" + label + ":\\s*(.+)$", "m"))?.[1]?.trim();
+  const name = read("Name");
+  const subject = read("Subject");
+  const preview = read("Preview");
+  const draftRaw = read("Draft");
+  if (!name || !subject || !preview || (draftRaw !== "true" && draftRaw !== "false")) {
+    throw new Error("This email's HTML needs Name, Subject, Preview and Draft (true or false) headers.");
   }
-  return { subject, preview };
+  return { name, subject, preview, draft: draftRaw === "true" };
 }
 
 export const BROADCAST_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
-/** Where `emails/` is, locally and in the built service (dist/emails is copied at build). */
+/** Where `emails/` is: locally, or dist/emails copied at build for the deployed service. */
 function findEmailsDir(): string | null {
   const candidates = [
     fileURLToPath(new URL("./emails/", import.meta.url)),
@@ -67,6 +69,13 @@ export function createEmailStore(dir: string | null = findEmailsDir()): Broadcas
     if (!existsSync(htmlPath) || !existsSync(textPath)) throw new Error("Unknown broadcast email.");
     return { html: readFileSync(htmlPath, "utf8"), text: readFileSync(textPath, "utf8") };
   }
+  function header(name: string): BroadcastEmailHeader {
+    const header = parseBroadcastHeader(file(name).html);
+    if (header.name !== name) {
+      throw new Error("The header name does not match the file name for " + name + ".");
+    }
+    return header;
+  }
   return {
     list() {
       if (dir === null) return [];
@@ -75,14 +84,10 @@ export function createEmailStore(dir: string | null = findEmailsDir()): Broadcas
         .map((entry) => entry.slice(0, -5))
         .filter((name) => BROADCAST_NAME.test(name) && existsSync(join(dir, name + ".txt")))
         .sort()
-        .map((name) => {
-          const { html } = file(name);
-          return { name, ...parseBroadcastHeader(html) };
-        });
+        .map(header);
     },
     get(name) {
-      const { html, text } = file(name);
-      return { name, ...parseBroadcastHeader(html), html, text };
+      return { ...header(name), ...file(name) };
     },
   };
 }
@@ -96,6 +101,7 @@ export interface ResendBroadcastSummary {
 export interface BroadcastsClient {
   list(): Promise<ResendBroadcastSummary[]>;
   createDraft(email: BroadcastEmail): Promise<{ id: string }>;
+  updateDraft(id: string, email: BroadcastEmail): Promise<void>;
 }
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -106,20 +112,48 @@ export function createResendBroadcastsClient(options: {
   fetchImpl?: FetchLike;
 }): BroadcastsClient {
   const fetchImpl = options.fetchImpl ?? fetch;
-  async function request(init: RequestInit): Promise<Response> {
+
+  function payload(email: BroadcastEmail): Record<string, string> {
+    return {
+      segment_id: options.audienceId,
+      from: BROADCAST_FROM,
+      reply_to: "hello@tracknutri.app",
+      name: email.name,
+      subject: email.subject,
+      preview_text: email.preview,
+      html: email.html,
+      text: email.text,
+    };
+  }
+
+  async function callApi(payloadBody: Record<string, string>, url: string, method: "POST" | "PATCH"): Promise<Response> {
     try {
-      return await fetchImpl(BROADCASTS_URL, {
-        ...init,
+      return await fetchImpl(url, {
+        method,
         headers: {
           "content-type": "application/json",
           authorization: "Bearer " + options.apiKey,
         },
+        body: JSON.stringify(payloadBody),
         signal: AbortSignal.timeout(15_000),
       });
     } catch {
       throw new Error("Could not reach the email service.");
     }
   }
+
+  /** Preview text is also inside the HTML preheader; retry once without it on 422. */
+  async function request(url: string, method: "POST" | "PATCH", email: BroadcastEmail): Promise<Response> {
+    const body = payload(email);
+    let response = await callApi(body, url, method);
+    if (response.status === 422) {
+      const { preview_text: _preview, ...withoutPreview } = body;
+      void _preview;
+      response = await callApi(withoutPreview, url, method);
+    }
+    return response;
+  }
+
   return {
     async list() {
       let response: Response;
@@ -145,24 +179,7 @@ export function createResendBroadcastsClient(options: {
       });
     },
     async createDraft(email) {
-      const payload = {
-        segment_id: options.audienceId,
-        from: BROADCAST_FROM,
-        reply_to: "hello@tracknutri.app",
-        name: email.name,
-        subject: email.subject,
-        preview_text: email.preview,
-        html: email.html,
-        text: email.text,
-      };
-      let response = await request({ method: "POST", body: JSON.stringify(payload) });
-      if (response.status === 422) {
-        // Older/newer API shapes may not know preview_text; the preview is also the
-        // hidden preheader inside the HTML, so retry once without that one field.
-        const { preview_text: _preview, ...withoutPreview } = payload;
-        void _preview;
-        response = await request({ method: "POST", body: JSON.stringify(withoutPreview) });
-      }
+      const response = await request(BROADCASTS_URL, "POST", email);
       if (!response.ok) {
         throw new Error("The email service refused the draft (status " + response.status + ").");
       }
@@ -171,6 +188,12 @@ export function createResendBroadcastsClient(options: {
         throw new Error("The email service answered without a draft id.");
       }
       return { id: body.id };
+    },
+    async updateDraft(id, email) {
+      const response = await request(BROADCASTS_URL + "/" + encodeURIComponent(id), "PATCH", email);
+      if (!response.ok) {
+        throw new Error("The email service refused the draft update (status " + response.status + ").");
+      }
     },
   };
 }

@@ -45,13 +45,7 @@ import {
 } from "@/lib/admin";
 import { DAILY_ANALYSIS_LIMIT } from "@shared/meal-parse";
 import { fetchAnalysisLimits } from "@/lib/calls";
-import {
-  fetchMailingList,
-  mailingListSummary,
-  syncMailingList,
-  syncResultLine,
-} from "@/lib/mailing-list";
-import { createBroadcastDraft, fetchBroadcasts } from "@/lib/broadcasts";
+import { fetchMailingList, mailingListSummary } from "@/lib/mailing-list";
 import { Section } from "./Section";
 import { TrialLinkControls } from "./TrialLinkControls";
 import { useTrialLinks } from "./use-trial-links";
@@ -639,25 +633,10 @@ export function SpendPanel({ viewerId }: { viewerId?: string }) {
  * never an address, and a failure shows the service's own sentence rather than a shrug.
  */
 export function MailingListCard() {
-  const queryClient = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
-
   const list = useQuery({
     queryKey: ["admin-mailing-list"],
     queryFn: fetchMailingList,
     retry: false,
-  });
-
-  const sync = useMutation({
-    mutationFn: syncMailingList,
-    onSuccess: (result) => {
-      setError(null);
-      toast.success(syncResultLine(result));
-      void queryClient.invalidateQueries({ queryKey: ["admin-mailing-list"] });
-    },
-    onError: (caught: unknown) => {
-      setError(caught instanceof Error ? caught.message : "Could not sync the mailing list.");
-    },
   });
 
   return (
@@ -671,122 +650,15 @@ export function MailingListCard() {
         {list.isError && (
           <PanelError message={`Could not load the mailing list. ${errorDetail(list.error)}`} />
         )}
-        <Button
-          type="button"
-          variant="outline"
-          className="rounded-full text-base"
-          disabled={sync.isPending}
-          onClick={() => sync.mutate()}
-        >
-          {sync.isPending && <Loader2 className="animate-spin" />}
-          Sync now
-        </Button>
-
         <p className="text-base text-muted-foreground">
-          Runs only when you press it, and at most once a minute. Nothing here sends an email; it
-          keeps the contacts in Resend in step with who can use the app.
+          Synced automatically when the service starts. Nothing here sends an email; it keeps the
+          contacts in Resend in step with who can use the app.
         </p>
-
-        {error !== null && <PanelError message={error} />}
       </CardContent>
     </Section>
   );
 }
 
-
-/**
- * The broadcasts: every email in emails/, with the subject and preview its header carries,
- * and one button that creates a Resend DRAFT for it. Nothing on this card sends or
- * schedules an email; the draft is finished by hand in Resend. A draft with the same
- * name is flagged before you press the button, and the server refuses a second copy.
- */
-export function BroadcastsCard() {
-  const queryClient = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ name: string; url: string } | null>(null);
-
-  const list = useQuery({
-    queryKey: ["admin-broadcasts"],
-    queryFn: fetchBroadcasts,
-    retry: false,
-  });
-
-  const draft = useMutation({
-    mutationFn: createBroadcastDraft,
-    onSuccess: (result) => {
-      setError(null);
-      setCreated({ name: result.name, url: result.url });
-      toast.success("Draft created");
-      void queryClient.invalidateQueries({ queryKey: ["admin-broadcasts"] });
-    },
-    onError: (caught: unknown) => {
-      setError(caught instanceof Error ? caught.message : "Could not create the draft.");
-    },
-  });
-
-  return (
-    <Section
-      id="broadcasts"
-      title="Broadcasts"
-      summary={
-        list.isSuccess
-          ? list.data.emails.length + " emails ready to draft in Resend."
-          : "Loading the broadcast emails."
-      }
-    >
-      <CardContent className="space-y-4">
-        {list.isPending && <p className="text-base text-muted-foreground">Loading...</p>}
-        {list.isError && (
-          <PanelError message={`Could not load the broadcasts. ${errorDetail(list.error)}`} />
-        )}
-        {list.isSuccess &&
-          list.data.emails.map((email) => (
-            <div key={email.name} className="space-y-2 rounded-xl border p-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="font-semibold">{email.name}</p>
-                {email.existingDraftId !== null && (
-                  <span className="text-xs text-muted-foreground">
-                    A draft named {email.name} already exists.
-                  </span>
-                )}
-              </div>
-              <p className="text-sm">{email.subject}</p>
-              <p className="text-sm text-muted-foreground">{email.preview}</p>
-              <Button
-                type="button"
-                variant="outline"
-                className="rounded-full text-base"
-                disabled={draft.isPending}
-                onClick={() => draft.mutate(email.name)}
-              >
-                {draft.isPending && draft.variables === email.name && (
-                  <Loader2 className="animate-spin" />
-                )}
-                Create draft in Resend
-              </Button>
-              {created?.name === email.name && (
-                <p className="text-sm">
-                  Draft created.{" "}
-                  <a
-                    href={created.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-primary underline"
-                  >
-                    Open the Resend broadcasts page
-                  </a>
-                </p>
-              )}
-            </div>
-          ))}
-        <p className="text-base text-muted-foreground">
-          Creates a draft only. Nothing here sends or schedules an email.
-        </p>
-        {error !== null && <PanelError message={error} />}
-      </CardContent>
-    </Section>
-  );
-}
 
 /**
  * The trial, in one card: today's scans against the daily budget, and how many

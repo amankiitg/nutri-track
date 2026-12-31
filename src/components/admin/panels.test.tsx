@@ -137,25 +137,6 @@ describe("the mailing list card", () => {
     expect(text.split("Resend contact create failed (422)").length - 1).toBe(1);
   });
 
-  it("shows the service's own sentence when the sync refuses", async () => {
-    const user = userEvent.setup();
-    client.rpc.mockResolvedValue({ data: STATE, error: null });
-    client.auth.getSession.mockResolvedValue({ data: { session: { access_token: "token" } } });
-    serviceSays(503, {
-      error: {
-        code: "internal_error",
-        message:
-          "The mailing list is not set up on this service: RESEND_AUDIENCE_ID and EMAIL_SYNC_SECRET must both be set.",
-      },
-    });
-
-    renderWithQuery(<MailingListCard />);
-    await openSection(user, /mailing list/i);
-    await user.click(await screen.findByRole("button", { name: /sync now/i }));
-
-    // Not "Could not sync": the reason, because the reason is what an admin can act on.
-    expect(await screen.findByText(/RESEND_AUDIENCE_ID and EMAIL_SYNC_SECRET/)).toBeInTheDocument();
-  });
 });
 
 function renderWithQuery(ui: React.ReactElement) {

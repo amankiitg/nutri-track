@@ -67,18 +67,38 @@ Render the email at **600px and 375px** with playwright-core (not the Chrome CLI
 these pages), check there is no horizontal overflow, and compare it against the invite email. If
 it does not look like the invite, it does not ship.
 
-## Creating a Resend draft from Admin
+## Drafts are created automatically on deploy
 
-The Admin page's **Broadcasts** card lists every email in `emails/` with the name, subject and
-preview from its generated HTML header comment. **Create draft in Resend** posts to the
-parse-meal service's admin-only `/broadcasts/draft` route, which reads that email's `.html`
-and `.txt` and creates a Resend broadcast **draft** for the segment in `RESEND_AUDIENCE_ID`,
-using `RESEND_CONTACTS_API_KEY` (falling back to `RESEND_API_KEY`) and
-`Aman at NutriTrack <hello@tracknutri.app>`.
+Merging an email to main redeploys the parse-meal service on Render. On startup the service
+reads every `emails/*.html`, then for each email whose generated header says `Draft: true`
+it syncs the contacts once and makes sure Resend has one broadcast **draft** with the current
+content. The draft uses `RESEND_AUDIENCE_ID`, `Aman at NutriTrack <hello@tracknutri.app>`,
+the rendered HTML and the hand-written `.txt`. Idempotency lives in the
+`public.broadcast_drafts` table (email name, content hash, Resend draft id): unchanged content
+is skipped, changed content updates the same draft, and a missing row creates one, so a
+redeploy never makes a duplicate.
 
 There is no send or schedule call anywhere in the code: the draft is reviewed and sent by hand
-in Resend. A draft with the same name (the email's file name) is flagged on the card, and the
-route refuses a duplicate. The key is never printed or logged, and the HTML body is never
-logged. The service build copies `emails/` into `dist/emails` so the deployed service can read
-them; every broadcast's header comment (Subject, Preview, From) is written by
-`tools/email/render.ts` from its `BROADCASTS` entry.
+in Resend. Failures are logged (never the key, never the HTML) and the server still starts. The
+headers come from each `BROADCASTS` entry in `tools/email/render.ts`:
+
+    Name:    new-year-2027
+    Subject: Happy New Year from NutriTrack
+    Preview: A fresh start, still free.
+    Draft:   true
+
+Set `Draft:   false` for past emails so a redeploy leaves them alone. The service build copies
+`emails/` into `dist/emails` so the deployed service can read them.
+
+### The standing workflow
+
+1. Write the copy and sections in `tools/email/render.ts`, with `draft: true` for a new email
+   and the subject/preview in its `BROADCASTS` entry.
+2. `npm run email:render` and write the matching `.txt` by hand.
+3. Render screenshots at **600px and 375px** with playwright-core and check there is no
+   horizontal overflow.
+4. Aman says OK.
+5. Merge to main.
+6. Check the Render deploy log for the startup pass, then confirm the draft exists in Resend
+   as a **draft** and that there is no duplicate.
+7. Report, and send from Resend by hand when ready. Nothing here sends or schedules.
