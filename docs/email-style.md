@@ -66,3 +66,15 @@ dropped or would delay the render):
 Render the email at **600px and 375px** with playwright-core (not the Chrome CLI, which hangs on
 these pages), check there is no horizontal overflow, and compare it against the invite email. If
 it does not look like the invite, it does not ship.
+
+## Creating the Resend draft
+
+After the HTML and `.txt` are committed, `npm run email:draft -- <name>` reads
+`emails/<name>.html` and `emails/<name>.txt` and creates a Resend broadcast **draft** for the
+segment in `RESEND_AUDIENCE_ID`. The subject and preview come from the generated HTML header
+comment; Resend has no separate preview field, so the preview is the hidden preheader already in
+the HTML and the script checks it is there. Sending is a separate, manual step in Resend.
+
+It reads `RESEND_API_KEY` and `RESEND_AUDIENCE_ID` from the environment, falling back to the
+repo's `.env`. The key is never printed or put in an error. Run it yourself when you are ready;
+tests use a mocked fetch and never touch the API.
