@@ -128,9 +128,11 @@ export async function autoDraftBroadcasts(options: AutoDraftOptions): Promise<Au
   }
 
   let existing: Awaited<ReturnType<BroadcastsClient["list"]>> = [];
+  let listOk = true;
   try {
     existing = await broadcasts.list();
   } catch {
+    listOk = false;
     log("warn", "could not list existing broadcasts; relying on the recorded draft ids", {});
   }
 
@@ -139,7 +141,17 @@ export async function autoDraftBroadcasts(options: AutoDraftOptions): Promise<Au
     try {
       const email = options.emails.get(name);
       const hash = contentHash(email);
-      const state = await drafts.get(name);
+      let state: BroadcastDraftState | null = null;
+      try {
+        state = await drafts.get(name);
+      } catch {
+        // The state table can be unreachable (for example before its migration is
+        // applied). The Resend list still keeps this idempotent, so carry on.
+        log("warn", "broadcast draft state unavailable; using the Resend list", { name });
+      }
+      if (state === null && !listOk) {
+        throw new Error("No draft state and no broadcast list; skipping to avoid a duplicate.");
+      }
       if (state !== null && state.contentHash === hash && existing.some((b) => b.id === state.resendDraftId)) {
         result.skipped.push(name);
         log("info", "broadcast draft unchanged, skipped", { name });
@@ -173,7 +185,11 @@ export async function autoDraftBroadcasts(options: AutoDraftOptions): Promise<Au
         action = "created";
       }
 
-      await drafts.record(name, hash, id);
+      try {
+        await drafts.record(name, hash, id);
+      } catch {
+        log("warn", "could not record the broadcast draft hash", { name });
+      }
       result[action].push(name);
       log(action === "created" ? "info" : "info", "broadcast draft " + action, { name });
     } catch (error) {
