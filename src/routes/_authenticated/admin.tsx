@@ -16,6 +16,7 @@ import { ShieldCheck } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { useEffect, useState } from "react";
 import {
+  BroadcastsCard,
   FunnelCard,
   InviteList,
   InviteRequestsPanel,
@@ -71,6 +72,7 @@ function AdminPage() {
       {signupsOpen !== true && <InviteRequestsPanel />}
       <InviteList adminId={user.id} />
       <MailingListCard />
+      <BroadcastsCard />
       <TrialCard />
       <FunnelCard />
       <SpendPanel viewerId={user.id} />

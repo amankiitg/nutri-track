@@ -7,6 +7,7 @@ import { createTokenVerifier } from "./auth";
 import { createCallerStore } from "./caller-store";
 import { contactsApiKey, type Config } from "./config";
 import { createEmailSyncStore } from "./email-sync";
+import { createEmailStore, createResendBroadcastsClient } from "./broadcasts";
 import { createGmailDraftClient } from "./gmail";
 import { createGeminiClient } from "./gemini";
 import { createResendClient } from "./resend";
@@ -63,6 +64,16 @@ export function createProductionDeps(config: Config): AppDeps {
   // The routes check for the secret first and answer 503 for that reason.
   const emailSync = createEmailSyncStore(authClient, config.EMAIL_SYNC_SECRET);
 
+  // Broadcast drafts use the same key and audience as the mailing list. With either
+  // missing it is null and the broadcast routes say they are not set up.
+  const broadcasts =
+    contactsKey !== undefined && config.RESEND_AUDIENCE_ID !== undefined
+      ? createResendBroadcastsClient({
+          apiKey: contactsKey,
+          audienceId: config.RESEND_AUDIENCE_ID,
+        })
+      : null;
+
   return {
     config,
     llm,
@@ -71,6 +82,8 @@ export function createProductionDeps(config: Config): AppDeps {
     trial,
     email,
     contacts,
+    broadcasts,
+    broadcastEmails: createEmailStore(),
     emailSync,
     verifyToken: createTokenVerifier(authClient),
     forCaller: (user, accessToken) =>

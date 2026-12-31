@@ -22,6 +22,7 @@ import { ApiError, isApiError } from "./errors";
 import { log } from "./log";
 import { parseMeal } from "./parse-meal";
 import type { EmailClient } from "./resend";
+import { BROADCAST_NAME, BROADCASTS_PAGE, createEmailStore, type BroadcastEmailStore, type BroadcastsClient } from "./broadcasts";
 import type { ResendContactsClient } from "./resend-contacts";
 import {
   assertPathsOwnedBy,
@@ -73,6 +74,14 @@ export interface AppDeps {
    */
   contacts: ResendContactsClient | null;
   /**
+   * Resend broadcast drafts. Built when a contacts key (RESEND_CONTACTS_API_KEY or
+   * RESEND_API_KEY) and RESEND_AUDIENCE_ID are set; null otherwise, and the broadcast
+   * routes then say they are not set up.
+   */
+  broadcasts?: BroadcastsClient | null;
+  /** The committed emails in emails/. Defaults to the filesystem store. */
+  broadcastEmails?: BroadcastEmailStore;
+  /**
    * The read of who is eligible. Always present, and inert without
    * EMAIL_SYNC_SECRET: the database compares the argument against Vault.
    */
@@ -90,6 +99,9 @@ export interface AppDeps {
 const CONTACT_SYNC_COOLDOWN_MS = 60_000;
 
 /** One line for a route whose whole job is to not fail the thing that called it. */
+const BROADCASTS_NOT_SET_UP =
+  "Broadcasts are not set up on this service: RESEND_CONTACTS_API_KEY (or RESEND_API_KEY) and RESEND_AUDIENCE_ID must both be set.";
+
 const CONTACTS_NOT_SET_UP =
   "The mailing list is not set up on this service: RESEND_AUDIENCE_ID and EMAIL_SYNC_SECRET must both be set. The sync reads the list through email_sync_page, which compares EMAIL_SYNC_SECRET with Vault's email_sync_server_secret.";
 
@@ -435,6 +447,73 @@ export function createApp(deps: AppDeps): Express {
     });
 
     res.json(result);
+  });
+
+  /**
+   * The broadcasts list, for the admin card: each email in emails/ with its subject and
+   * preview, plus whether a Resend draft with the same name already exists. Admin only;
+   * never returns the HTML body.
+   */
+  app.get("/broadcasts", async (req: Request, res: Response) => {
+    const token = bearerToken(req.get("authorization"));
+    const user = await deps.verifyToken(token);
+    const store = deps.forCaller(user, token);
+    if (!(await store.isAdmin())) {
+      throw new ApiError(403, "forbidden", "Only an admin can see the broadcasts.");
+    }
+    const broadcasts = deps.broadcasts ?? null;
+    if (broadcasts === null) {
+      throw new ApiError(503, "internal_error", BROADCASTS_NOT_SET_UP);
+    }
+    const emails = (deps.broadcastEmails ?? createEmailStore()).list();
+    const existing = await broadcasts.list();
+    res.json({
+      resendUrl: BROADCASTS_PAGE,
+      emails: emails.map((email) => {
+        const draft = existing.find((b) => b.name === email.name && b.status === "draft");
+        return { ...email, existingDraftId: draft?.id ?? null };
+      }),
+    });
+  });
+
+  /**
+   * Create a Resend broadcast DRAFT for one email in emails/. Admin only, and a draft
+   * only: nothing here sends or schedules. A draft with the same name is refused so a
+   * second press cannot make a duplicate.
+   */
+  app.post("/broadcasts/draft", async (req: Request, res: Response) => {
+    const token = bearerToken(req.get("authorization"));
+    const user = await deps.verifyToken(token);
+    const store = deps.forCaller(user, token);
+    if (!(await store.isAdmin())) {
+      throw new ApiError(403, "forbidden", "Only an admin can create a broadcast draft.");
+    }
+    const broadcasts = deps.broadcasts ?? null;
+    if (broadcasts === null) {
+      throw new ApiError(503, "internal_error", BROADCASTS_NOT_SET_UP);
+    }
+    const parsed = z.object({ name: z.string().regex(BROADCAST_NAME) }).safeParse(req.body);
+    if (!parsed.success) {
+      throw new ApiError(400, "invalid_request", "Choose a broadcast email.");
+    }
+    let email;
+    try {
+      email = (deps.broadcastEmails ?? createEmailStore()).get(parsed.data.name);
+    } catch {
+      throw new ApiError(404, "invalid_request", "No broadcast email with that name.");
+    }
+    const existing = await broadcasts.list();
+    const duplicate = existing.find((b) => b.name === email.name && b.status === "draft");
+    if (duplicate !== undefined) {
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "A draft named " + email.name + " already exists in Resend. Open the broadcasts page to find it.",
+      );
+    }
+    const created = await broadcasts.createDraft(email);
+    log("info", "broadcast draft created", { adminId: user.id, name: email.name, draftId: created.id });
+    res.json({ id: created.id, name: email.name, url: BROADCASTS_PAGE });
   });
 
   /**
