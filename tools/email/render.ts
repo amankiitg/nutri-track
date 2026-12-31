@@ -109,18 +109,13 @@ function newYearBody(): EmailSection[] {
       html: `<p style="margin: 0 0 16px 0">Hi {{{contact.first_name|there}}},</p>
 
                 <p style="margin: 0 0 16px 0">
-                  Happy holidays! Thanks for trying NutriTrack this year. Every meal you snapped
+                  Happy New Year! Thanks for trying NutriTrack in 2026. Every meal you snapped
                   helped make it better.
                 </p>
 
-                <p style="margin: 0 0 16px 0">
+                <p style="margin: 0">
                   If January is your fresh start, NutriTrack is ready: snap a photo, get calories,
                   protein and fibre in seconds. Still free.
-                </p>
-
-                <p style="margin: 0">
-                  When you&rsquo;re ready to get back into the rhythm, NutriTrack is here: snap a
-                  photo, get calories, protein and fibre in seconds. It&rsquo;s still free.
                 </p>`,
     },
     { type: "button", label: "Open NutriTrack", href: TRY_NEW_YEAR },
@@ -133,7 +128,7 @@ function newYearBody(): EmailSection[] {
     {
       type: "signoff",
       paddingTop: 26,
-      lines: ["Wishing you and your family a warm, restful holiday,", "Aman"],
+      lines: ["Wishing you and your family a healthy, happy 2027,", "Aman"],
     },
   ];
 }
