@@ -66,3 +66,19 @@ dropped or would delay the render):
 Render the email at **600px and 375px** with playwright-core (not the Chrome CLI, which hangs on
 these pages), check there is no horizontal overflow, and compare it against the invite email. If
 it does not look like the invite, it does not ship.
+
+## Creating a Resend draft from Admin
+
+The Admin page's **Broadcasts** card lists every email in `emails/` with the name, subject and
+preview from its generated HTML header comment. **Create draft in Resend** posts to the
+parse-meal service's admin-only `/broadcasts/draft` route, which reads that email's `.html`
+and `.txt` and creates a Resend broadcast **draft** for the segment in `RESEND_AUDIENCE_ID`,
+using `RESEND_CONTACTS_API_KEY` (falling back to `RESEND_API_KEY`) and
+`Aman at NutriTrack <hello@tracknutri.app>`.
+
+There is no send or schedule call anywhere in the code: the draft is reviewed and sent by hand
+in Resend. A draft with the same name (the email's file name) is flagged on the card, and the
+route refuses a duplicate. The key is never printed or logged, and the HTML body is never
+logged. The service build copies `emails/` into `dist/emails` so the deployed service can read
+them; every broadcast's header comment (Subject, Preview, From) is written by
+`tools/email/render.ts` from its `BROADCASTS` entry.

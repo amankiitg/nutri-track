@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "npm run build:service && npm run build:sweep",
-    "build:service": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/index.js --packages=external",
+    "build:service": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/index.js --packages=external && node scripts/copy-emails.mjs",
     "build:sweep": "esbuild scripts/sweep-orphan-photos.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/sweep.js --packages=external",
     "start": "node dist/index.js",
     "sweep": "tsx scripts/sweep-orphan-photos.ts",
